@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // الصيدليات: القراءة للجميع (المريض بلا حساب)، والكتابة لصاحب الحساب فقط.
+    // ملاحظة: يظهر بريد الصيدلية لمن يقرأ المستند.
+    match /pharmacies/{uid} {
+      allow read: if true;
+      allow create, update: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // الأصناف: القراءة للجميع، والإضافة والتعديل والحذف لصاحب الصيدلية فقط.
+    match /inventory_items/{id} {
+      allow read: if true;
+      allow create: if request.auth != null
+                    && request.resource.data.pharmacyId == request.auth.uid;
+      allow update, delete: if request.auth != null
+                    && resource.data.pharmacyId == request.auth.uid;
+    }
+
+    // طلبات الإشعار: لصاحب الجهاز (مصادقة مجهولة) فقط.
+    match /notification_requests/{id} {
+      allow create: if request.auth != null
+                    && request.resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.status == 'pending';
+      allow read: if request.auth != null
+                    && resource.data.ownerUid == request.auth.uid;
+      // المريض يلغي طلبه أو يعلّمه مقروءاً أو يجدد رمز جهازه فقط، ولا يستطيع جعله «أُرسل»
+      allow update: if request.auth != null
+                    && resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(['status', 'isRead', 'fcmToken'])
+                    && request.resource.data.status in [resource.data.status, 'cancelled'];
+    }
+  }
+}
